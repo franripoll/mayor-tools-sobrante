@@ -160,6 +160,7 @@ input[type=file]{display:none}
     <i class="ti ti-building-factory-2" style="color:var(--orange);font-size:18px"></i>
     <span class="topbar-title">Sobrante de Produccion</span>
     <span class="topbar-badge" style="display:inline-flex;align-items:center;gap:4px"><span style="width:6px;height:6px;border-radius:50%;background:var(--green);display:inline-block"></span>Mayor Tools</span>
+    <button class="btn btn-ghost btn-sm" id="btn-copia" onclick="descargarCopia()" title="Guarda todos los pedidos y sus PDF en un archivo"><i class="ti ti-download"></i> Descargar copia</button>
   </div>
   <div class="tabs">
     <div class="tab active" onclick="switchTab('nuevo')"><i class="ti ti-file-plus"></i>Nuevo pedido</div>
@@ -1173,6 +1174,34 @@ function deletePDF(pedidoId){
       tx.onerror=function(){rej(tx.error);};
     });
   });
+}
+// ── Copia de seguridad: todos los pedidos y los PDF guardados, en un archivo ──
+function getAllPDFs(){
+  return openDB().then(function(db){
+    return new Promise(function(res,rej){
+      var req=db.transaction(DB_STORE,"readonly").objectStore(DB_STORE).getAll();
+      req.onsuccess=function(){res(req.result||[]);};
+      req.onerror=function(){rej(req.error);};
+    });
+  });
+}
+async function descargarCopia(){
+  var raw=localStorage.getItem(SK),pedidos=null;
+  try{pedidos=JSON.parse(raw||"{}").pedidos||[];}catch(e){}
+  var pdfs=[],pdfError=false;
+  try{pdfs=await getAllPDFs();}catch(e){pdfError=true;}
+  if(pedidos&&!pedidos.length&&!pdfs.length&&!pdfError){alert("Aquí no hay ningún pedido guardado, así que no se ha descargado nada.\n\nAbre Sobrante desde el sitio donde la usas siempre y vuelve a probar.");return;}
+  var ahora=new Date(),dos=function(n){return String(n).padStart(2,"0");};
+  var nombre="sobrante-copia-"+ahora.getFullYear()+"-"+dos(ahora.getMonth()+1)+"-"+dos(ahora.getDate())+"-"+dos(ahora.getHours())+dos(ahora.getMinutes())+".json";
+  // datos: el texto tal como está guardado, sin tocar (sirve aunque estuviera dañado)
+  var partes=['{"app":"sobrante-produccion","version":1,"fecha":'+JSON.stringify(ahora.toISOString())+',"origen":'+JSON.stringify(location.href)+',"clave":'+JSON.stringify(SK)+',"pdfError":'+pdfError+',"datos":'+JSON.stringify(raw)+',"pdfs":['];
+  pdfs.forEach(function(p,i){partes.push((i?",":"")+JSON.stringify(p));});
+  partes.push("]}");
+  var url=URL.createObjectURL(new Blob(partes,{type:"application/json"}));
+  var a=document.createElement("a");a.href=url;a.download=nombre;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(url);},60000);
+  var abiertos=(pedidos||[]).filter(function(p){return p.estado==="abierto";}).length;
+  alert("Copia preparada: "+nombre+"\n\n"+(pedidos?"Pedidos: "+pedidos.length+" ("+abiertos+" en producción, "+(pedidos.length-abiertos)+" cerrados)":"Atención: los pedidos guardados están dañados. Van en la copia tal como están.")+"\n"+(pdfError?"Atención: no se han podido leer los PDF. La copia va sin ellos.":"PDF: "+pdfs.length)+"\n\nComprueba que el archivo está en Descargas.");
 }
 function viewPDF(pedidoId){
   getPDF(pedidoId).then(function(b64){
